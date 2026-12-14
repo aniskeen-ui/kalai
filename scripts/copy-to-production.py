@@ -92,8 +92,12 @@ if a.orders:
     orders = [i for i in scan(T['ENQUIRY_TABLE']) if i.get('ref', {}).get('S') in refs]
     ids = {i['id']['S'] for i in orders}
     print(f"  orders found: {sorted(i['ref']['S'] for i in orders)}; missing: {sorted(refs - {i['ref']['S'] for i in orders})}")
-    copy('ENQUIRY_TABLE', rows=orders)
-    copy('COSTING_TABLE', rows=[c for c in scan(T['COSTING_TABLE']) if c.get('enquiryId', {}).get('S') in ids])
+    # The test site's Zoho documents are drafts (TEST-…): leave them behind so the live site makes real ones.
+    TEST_DOCS = {'artistMonthBill', 'artistMonthBillId', 'reworkMonthBill', 'reworkMonthBillId', 'artistDebitNote', 'artistDebitNoteId'}
+    def live_docs(item):
+        return {k: v for k, v in item.items() if not ((k.startswith('zoho') and k != 'zohoVendorId') or k in TEST_DOCS)}
+    copy('ENQUIRY_TABLE', rows=orders, change=live_docs)
+    copy('COSTING_TABLE', rows=[c for c in scan(T['COSTING_TABLE']) if c.get('enquiryId', {}).get('S') in ids], change=live_docs)
     # The customers of these orders (not the whole test customer list)
     codes = {i.get('customerCode', {}).get('S') for i in orders} - {None}
     if not a.customers and codes:
