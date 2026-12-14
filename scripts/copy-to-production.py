@@ -5,6 +5,7 @@
   python3 copy-to-production.py --go            # copies the masters and the pictures
   python3 copy-to-production.py --go --orders KA-261025-Q3X0,KA-261025-32ET   # also these real orders
   python3 copy-to-production.py --go --customers                             # also the customer master
+  python3 copy-to-production.py --since 2026-10-26 --orders KA-…            # catch up: only what was added since that day
 
 What it copies (only rows the production site doesn't have yet; nothing is deleted or overwritten):
   catalogue (Product, ArtworkPrice), artists / sellers / suppliers (SellerProfile, Listing, MarketItem, ArtistProfile),
@@ -22,6 +23,7 @@ ap.add_argument('--orders', default='', help='comma-separated order numbers (KA-
 ap.add_argument('--customers', action='store_true', help='also copy the customer master (BP-…)')
 ap.add_argument('--vouchers', action='store_true', help='also copy vouchers / gift cards')
 ap.add_argument('--uploads', action='store_true', help='also copy customer uploads (uploads/)')
+ap.add_argument('--since', default='', help='YYYY-MM-DD: copy only master rows created on/after this day (safe catch-up after the first copy)')
 a = ap.parse_args()
 
 lam, ddb, s3 = boto3.client('lambda'), boto3.client('dynamodb'), boto3.client('s3')
@@ -58,6 +60,8 @@ def copy(env_name, rows=None, change=None):
     for item in (rows if rows is not None else scan(src)):
         if tuple(str(item[k]) for k in keys) in have:
             continue
+        if rows is None and a.since and item.get('createdAt', {}).get('S', '') < a.since:
+            continue  # catch-up: older rows were copied the first time (or made separately on the live site)
         todo.append(change(item) if change else item)
     if a.go:
         # 25 rows per call (fast), retrying anything DynamoDB hands back.
@@ -90,6 +94,30 @@ if a.orders:
     print(f"  orders found: {sorted(i['ref']['S'] for i in orders)}; missing: {sorted(refs - {i['ref']['S'] for i in orders})}")
     copy('ENQUIRY_TABLE', rows=orders)
     copy('COSTING_TABLE', rows=[c for c in scan(T['COSTING_TABLE']) if c.get('enquiryId', {}).get('S') in ids])
+    # The customers of these orders (not the whole test customer list)
+    codes = {i.get('customerCode', {}).get('S') for i in orders} - {None}
+    if not a.customers and codes:
+        copy('CUSTOMER_TABLE', rows=[c for c in scan(T['CUSTOMER_TABLE']) if c.get('code', {}).get('S') in codes])
+    # Their photos (reference photos, artist's work-in-progress, delivery proof)
+    def keys_in(v):
+        if isinstance(v, dict):
+            for t, x in v.items():
+                if t == 'S' and isinstance(x, str):
+                    for part in x.replace('"', ' ').replace(',', ' ').split():
+                        if part.startswith(('uploads/', 'market/', 'originals/', 'proofs/', 'jobs/')):
+                            yield part.strip('[]{}')
+                else:
+                    yield from keys_in(x)
+        elif isinstance(v, list):
+            for x in v: yield from keys_in(x)
+    order_keys = sorted({k for o in orders for k in keys_in(o)})
+    for k in order_keys:
+        try:
+            if a.go:
+                s3.copy_object(Bucket=P['UPLOADS_BUCKET'], Key=k, CopySource={'Bucket': T['UPLOADS_BUCKET'], 'Key': k})
+        except Exception as ex:
+            print(f"    could not copy {k}: {ex}")
+    print(f"  order photos   {len(order_keys)} file(s){'' if a.go else ' (dry run)'}")
 
 print('\nPictures:')
 prefixes = ['catalogue/', 'market/', 'originals/'] + (['uploads/'] if a.uploads else [])
