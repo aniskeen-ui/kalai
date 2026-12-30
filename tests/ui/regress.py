@@ -60,6 +60,23 @@ def _(b):
     need('not allocated: the artist types' not in t, 'still says not allocated')
     return errs
 
+@check("Order: only one Siva Raja in 'Artist doing this work' (his portal account sent orders where his desk never showed them, 30 Dec)")
+def _(b):
+    siva = {'id': 'sv1', 'type': 'ARTIST', 'status': 'APPROVED', 'business': 'SHIVA RAJA', 'contactName': 'Shiva Raja', 'country': 'India'}
+    other = {'id': 'ar2', 'type': 'ARTIST', 'status': 'APPROVED', 'business': 'Sobana', 'country': 'UAE'}
+    seed = {'users': ADMIN, 'session': 'admin@kalai.com', 'sellers': SELLERS + [siva, other], 'items': [order(kind='COMMISSION', status='RECEIVED')], 'costing': []}
+    pg, errs = open_page(b, 'admin.html#order=e1', seed)
+    opts = pg.evaluate("[...document.querySelectorAll('#cArtist option')].map(o => o.textContent)")
+    need(sum('siva' in o.lower() or 'shiva' in o.lower() for o in opts) == 1 and any('Artist desk' in o for o in opts), f'options: {opts}')
+    need(any('Sobana' in o for o in opts), 'other portal artists must still be offered')
+    # an order already sent to his portal account says how to fix it
+    seed['items'] = [order(kind='COMMISSION', status='RECEIVED', artistId='sv1', artistName='SHIVA RAJA')]
+    pg, errs2 = open_page(b, 'admin.html#order=e1', seed)
+    sel = pg.evaluate("document.querySelector('#cArtist').selectedOptions[0].textContent")
+    need('choose the first option' in sel, f'selected: {sel}')
+    return errs + errs2
+
+
 @check('Order: one box per party + flow by order kind (Collection)')
 def _(b):
     seed = {'users': ADMIN, 'session': 'admin@kalai.com', 'sellers': SELLERS, 'items': [order()], 'costing': []}

@@ -1382,7 +1382,10 @@ function costingSection(e) {
   curAed = !!e.artistId && e.artistCountry !== 'India';
   curEnq = e;
   const who = e.artistName || 'Siva';
-  const artistOpts = `<option value="">Siva Raja · Artist desk (artist.html, anchorsiva@rediffmail.com)</option>${artists.map((a) => `<option value="${esc(a.id)}" data-name="${esc(a.business)}" data-country="${esc(a.country || 'UAE')}" ${a.id === e.artistId ? 'selected' : ''}>${esc(a.business)} · artist portal${a.email ? ` (${esc(a.email)})` : ''} (${esc(a.country || 'UAE')}${a.mediums ? ` · ${esc(a.mediums)}` : ''})</option>`).join('')}${e.artistId && !artists.some((a) => a.id === e.artistId) ? `<option value="${esc(e.artistId)}" selected>${esc(e.artistName || 'Artist')}</option>` : ''}`;
+  // Siva's own portal account (SHIVA RAJA) works through his desk: offering it as a second "artist" sent orders where
+  // his portal never shows them (Anis, 30 Dec: two Siva Rajas in the list). Only the desk option is offered for him.
+  const sivaPortal = (a) => /\bs(h)?iva\b/i.test(`${a.business || ''} ${a.contactName || ''}`);
+  const artistOpts = `<option value="">Siva Raja · Artist desk (artist.html, anchorsiva@rediffmail.com)</option>${artists.filter((a) => !sivaPortal(a) || a.id === e.artistId).map((a) => `<option value="${esc(a.id)}" data-name="${esc(a.business)}" data-country="${esc(a.country || 'UAE')}" ${a.id === e.artistId ? 'selected' : ''}>${esc(a.business)} · ${sivaPortal(a) ? 'portal account, not his desk: choose the first option and save' : 'artist portal'}${a.email ? ` (${esc(a.email)})` : ''} (${esc(a.country || 'UAE')}${a.mediums ? ` · ${esc(a.mediums)}` : ''})</option>`).join('')}${e.artistId && !artists.some((a) => a.id === e.artistId) ? `<option value="${esc(e.artistId)}" selected>${esc(e.artistName || 'Artist')}</option>` : ''}`;
   // No tier saved yet: take it from the work's size (e.g. "28 × 40 cm" in Artwork / Size), so the costing shows a total straight away.
   const guess = c.sizeTier ? '' : tierFromSize(e);
   // Not chosen yet: the delivery follows the order's address (India, UK… = outside the UAE).
